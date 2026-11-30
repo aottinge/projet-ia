@@ -1,9 +1,7 @@
 """IA générative : le LLM transforme une recette en texte libre en fiche structurée (TP6).
 
-La configuration est lue dans le fichier .env (jamais dans le code) :
-    LLM_BASE_URL=https://api.mistral.ai/v1
-    LLM_API_KEY=votre-clé
-    LLM_MODEL=ministral-8b-latest
+La configuration est lue dans le fichier .env, jamais dans le code (voir .env.example).
+On passe par le SDK openai : Gemini, Mistral, Groq… exposent tous une API compatible.
 """
 import json
 import os
@@ -11,7 +9,7 @@ import time
 from typing import Literal
 
 from dotenv import load_dotenv
-from openai import OpenAI, RateLimitError
+from openai import APITimeoutError, InternalServerError, OpenAI, RateLimitError
 from pydantic import BaseModel, Field
 
 from config import RACINE
@@ -106,16 +104,17 @@ def client():
     if _client is None:
         if not os.environ.get("LLM_API_KEY"):
             raise RuntimeError("Clé d'API absente : créez le fichier .env (voir .env.example).")
-        _client = OpenAI(base_url=os.environ["LLM_BASE_URL"], api_key=os.environ["LLM_API_KEY"])
+        _client = OpenAI(base_url=os.environ["LLM_BASE_URL"], api_key=os.environ["LLM_API_KEY"],
+                         timeout=60, max_retries=0)  # les nouveaux essais sont gérés par appeler()
     return _client
 
 
 def modele_par_defaut():
-    return os.environ.get("LLM_MODEL", "ministral-8b-latest")
+    return os.environ.get("LLM_MODEL", "gemini-3.5-flash-lite")
 
 
 def appeler(messages, modele=None, response_format=None, **parametres):
-    """La fonction du TP6 : envoie les messages et réessaie après une pause en cas d'erreur 429."""
+    """Envoie les messages ; réessaie après une pause si le fournisseur est saturé (429, 503, délai)."""
     for essai in range(7):
         try:
             if response_format is None:
@@ -124,11 +123,12 @@ def appeler(messages, modele=None, response_format=None, **parametres):
             return client().chat.completions.parse(
                 model=modele or modele_par_defaut(), messages=messages,
                 response_format=response_format, **parametres)
-        except RateLimitError:
+        except (RateLimitError, InternalServerError, APITimeoutError) as e:
+            # 429 : trop de requêtes ; 503 : modèle surchargé (fréquent chez Gemini) ; délai dépassé
             attente = 2 ** essai
-            print(f"Trop de requêtes : nouvel essai dans {attente} s")
+            print(f"{type(e).__name__} : nouvel essai dans {attente} s")
             time.sleep(attente)
-    raise RuntimeError("Limite de débit toujours dépassée : réessayez dans une minute.")
+    raise RuntimeError("Le fournisseur ne répond toujours pas : réessayez dans une minute.")
 
 
 def normaliser(fiche: FicheRecette) -> FicheRecette:
@@ -144,8 +144,11 @@ def normaliser(fiche: FicheRecette) -> FicheRecette:
 
 def extraire_fiche(texte, few_shot=False, modele=None):
     """Recette en texte libre -> (FicheRecette, réponse brute de l'API pour les tokens)."""
-    reponse = appeler(messages_extraction(texte, few_shot), modele=modele,
-                      response_format=FicheRecette, temperature=0, max_tokens=300)
+    options = {}
+    if os.environ.get("LLM_REASONING_EFFORT"):  # modèles qui « raisonnent » (Gemini…) : voir README
+        options["reasoning_effort"] = os.environ["LLM_REASONING_EFFORT"]
+    reponse = appeler(messages_extraction(texte, few_shot), modele=modele, response_format=FicheRecette,
+                      temperature=0, max_tokens=int(os.environ.get("LLM_MAX_TOKENS", 300)), **options)
     fiche = reponse.choices[0].message.parsed
     if fiche is None:  # refus ou JSON coupé (finish_reason == "length")
         raise ValueError(f"pas de fiche (arrêt : {reponse.choices[0].finish_reason})")
