@@ -1,0 +1,7 @@
+,sans exemple,avec 2 exemples (few-shot)
+recettes de test,96.0,96.0
+temps : erreur médiane (min),10.0,10.0
+temps : part à ±25 %,0.583,0.51
+mode de cuisson : exactitude,0.917,0.958
+mode de cuisson : recettes vérifiables,24.0,24.0
+ingrédients : part non inventés,0.973,0.966

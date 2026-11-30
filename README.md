@@ -1,178 +1,147 @@
 # Familles de recettes — Clustering × Sorties structurées
 
-Projet du module *Introduction à l'apprentissage automatique* (BUT 3), sujet n° 2.
-
-Un LLM lit une recette écrite librement et en remplit une **fiche structurée** : ingrédients principaux, temps total, coût estimé, mode de cuisson. Un **K-Means** entraîné sur un millier de ces fiches regroupe les recettes en familles. Dans l'application, l'utilisateur colle une nouvelle recette et voit à quelle famille elle appartient, à quelle distance du centre elle se trouve et quelles recettes lui ressemblent le plus.
+Sujet 2 du projet. On colle une recette en texte libre dans l'application. Un **LLM** en extrait une fiche JSON qui respecte un schéma : ingrédients principaux, temps, coût estimé et mode de cuisson. Un **K-Means**, entraîné sur les fiches de centaines de recettes, indique ensuite à quelle famille de recettes elle appartient.
 
 ```
- recette en texte libre ──▶ LLM + schéma Pydantic ──▶ fiche JSON ──▶ vecteur ──▶ K-Means ──▶ famille
-   (anglais ou français)     (sortie structurée)     {ingrédients,   (51 nombres)  (k centres)  + portrait
-                                                      temps, coût,                               + recettes voisines
-                                                      cuisson}
+recette (texte libre) ──LLM, sortie structurée──▶ fiche JSON ──vectorisation──▶ K-Means ──▶ famille
 ```
 
-Chaque notion a un rôle indispensable. Sans le LLM, le K-Means n'a rien à regrouper : une recette en texte libre n'est pas un vecteur. Sans le K-Means, on obtient des fiches isolées, sans familles ni comparaison possible.
-
-## 1. Installer et lancer
+## Installation et lancement
 
 ```bash
-uv venv --python 3.12
-source .venv/bin/activate          # Windows : .venv\Scripts\activate
-uv pip install -r requirements.txt
-cp .env.example .env               # puis mettre sa clé Mistral dans .env
+python -m venv .venv
+source .venv/bin/activate            # Windows : .venv\Scripts\activate
+pip install -r requirements.txt
+cp .env.example .env                 # puis mettre sa clé Gemini dans .env
+streamlit run app.py
 ```
 
-Le fichier `.env` contient la clé d'API. Il est exclu du dépôt par `.gitignore`, et aucune clé n'apparaît dans le code. Un autre fournisseur compatible OpenAI (Groq, Ollama…) fonctionne aussi : il suffit de changer les trois lignes du `.env`.
+Le modèle entraîné (`modeles/`), les fiches du LLM (`data/`) et les résultats (`resultats/`) sont dans le dépôt. L'application se lance donc directement. Seul le bouton « Analyser » appelle le LLM et a besoin de la clé.
 
-Les sorties des étapes ci-dessous sont versionnées : l'échantillon (`data/`), les fiches extraites par le LLM, le modèle (`modeles/`) et les résultats (`resultats/`). Une fois le dépôt cloné, **`streamlit run app.py` suffit donc pour lancer l'application** ; la clé ne sert qu'à analyser une nouvelle recette. Pour tout refaire depuis le début :
+Pour tout refaire depuis le début, dans l'ordre :
 
-| Étape | Commande | Durée |
-|---|---|---|
-| 1. Échantillon et texte libre | `python 1_preparer_donnees.py` (il faut `recipes.csv` à la racine, voir § 2) | 1 min |
-| 2. Fiches par le LLM (zéro exemple) | `python 2_extraire_fiches.py` (tester d'abord avec `--limite 5`) | ~1 200 appels |
-| 2 bis. Fiches few-shot pour l'expérience | `python 2_extraire_fiches.py --few-shot --split test --sortie data/fiches_llm_few_shot.jsonl` | ~220 appels |
-| 3. Clustering et expériences | `python 3_entrainer_clustering.py` (puis `--k N` après avoir regardé `resultats/choix_k.png`) | 30 s |
-| 4. Évaluation de l'extraction | `python 4_evaluer_extraction.py` | 5 s |
-| Application | `streamlit run app.py` | — |
-
-Le fichier produit par l'étape 2 sert de **cache** : une recette déjà traitée n'est jamais renvoyée au LLM, et on peut interrompre puis relancer le script. Le modèle est entraîné **hors de l'application** (étape 3, `joblib.dump`). L'application le charge une seule fois au démarrage (`st.cache_resource`) et ne le réentraîne jamais.
-
-### Organisation du code
-
-| Fichier | Rôle |
+| Script | Rôle |
 |---|---|
-| `llm.py` | **IA générative** : schéma `FicheRecette` (Pydantic), prompt, exemples few-shot, fonction `appeler` du TP6 (pauses en cas d'erreur 429) |
-| `features.py` | **IA prédictive, préparation** : `VectoriseurFiche`, un transformateur scikit-learn qui change une fiche en vecteur |
-| `3_entrainer_clustering.py` | **IA prédictive** : choix de k, K-Means, comparaison des représentations, portraits des familles |
-| `4_evaluer_extraction.py` | évaluation de la sortie structurée sur les recettes de test |
-| `recettes.py`, `config.py` | lecture du format Food.com, chemins |
+| `1_preparer_donnees.py` | tire 500 recettes de `recipes.csv`, les écrit en texte libre et les sépare en entraînement (404) et test (96) |
+| `2_extraire_fiches.py --pause 4.2` | envoie chaque recette au LLM ; les fiches sont enregistrées dans `data/fiches_llm.jsonl` |
+| `2_extraire_fiches.py --few-shot --split test --pause 4.2 --sortie data/fiches_llm_few_shot.jsonl` | même chose avec le prompt à deux exemples, sur le test seulement |
+| `3_entrainer_clustering.py` | expérience sur k, entraînement du K-Means, sauvegarde avec `joblib` |
+| `4_evaluer_llm.py` | expérience : prompt sans exemple contre prompt avec deux exemples |
+
+Le script 2 sert aussi de cache : une recette déjà traitée n'est jamais renvoyée au LLM. On peut donc l'arrêter et le relancer.
+
+**Clé d'API.** Elle est lue dans `.env`, qui est exclu du dépôt par `.gitignore`. Elle n'apparaît jamais dans le code.
+
+## Données
+
+- **Food.com – Recipes and Reviews**, de [irkaal sur Kaggle](https://www.kaggle.com/datasets/irkaal/foodcom-recipes-and-reviews), sous licence **CC0** (domaine public). Le fichier compte 522 517 recettes en anglais. `recipes.csv` (700 Mo) est le **seul jeu de données** du projet. Il est trop lourd pour GitHub : il faut le télécharger sur Kaggle et le placer à la racine.
+- `data/recettes.csv` est un échantillon de 500 recettes tiré de `recipes.csv`. Les recettes retenues ont au moins 3 avis, une durée plausible et une liste d'ingrédients complète, et appartiennent aux 20 catégories les plus fréquentes. Le texte envoyé au LLM ne contient que le nom, les ingrédients et les étapes : la durée et les mots-clés en sont retirés, puisque c'est au LLM de les retrouver.
+- `data/fiches_llm*.jsonl` contient les fiches produites par le LLM à partir de ces recettes.
+
+## Rôle des deux notions
+
+### IA générative : sortie structurée (`llm.py`)
+
+Le schéma est une classe Pydantic `FicheRecette` :
+
+| Champ | Type |
+|---|---|
+| `ingredients_principaux` | liste de 3 à 6 noms génériques, en anglais, au singulier |
+| `temps_total_minutes` | entier ; les temps de repos et de réfrigération comptent |
+| `cout_estime` | `Literal["faible", "moyen", "élevé"]` |
+| `mode_cuisson` | `Literal` parmi 7 valeurs : four, plaque de cuisson, grill ou barbecue, friture, mijoteuse ou autocuiseur, micro-ondes, sans cuisson |
+
+L'appel se fait avec `client.chat.completions.parse(response_format=FicheRecette)` et une température de 0. Les `Literal` interdisent au LLM d'inventer une valeur, par exemple « bon marché » au lieu de « faible ». La recette est placée entre des balises `<recette>`, et le prompt système précise que ce texte est une donnée, pas une instruction.
+
+**Sans le LLM, pas de clustering possible.** Une recette collée par l'utilisateur est un texte libre, alors que le K-Means a besoin de nombres. C'est la fiche qui fait le lien.
+
+### IA prédictive : clustering K-Means (`features.py`, `3_entrainer_clustering.py`)
+
+Chaque fiche devient un vecteur :
+- le temps, sous la forme `log(1 + minutes)` puis standardisé ;
+- le coût (0, 1 ou 2), standardisé ;
+- le mode de cuisson, en one-hot ;
+- les ingrédients, en multi-hot : une colonne par ingrédient présent dans au moins 2 % des recettes d'entraînement.
+
+Les colonnes 0/1 ne sont pas standardisées. Sinon, un ingrédient rare prendrait une valeur d'environ 7 et écraserait tout le reste dans les distances.
+
+Le K-Means (`n_init=10`) regroupe les recettes d'entraînement. Chaque famille est décrite par son effectif, son temps médian, son coût, ses ingrédients et modes fréquents, et ses recettes les plus proches du centre. Le modèle est enregistré avec `joblib` et chargé une seule fois par l'application (`st.cache_resource`).
+
+**Sans le clustering, pas de famille.** Le LLM sait décrire une recette, mais il ne connaît pas les familles qui structurent ce corpus.
+
+## Expériences et résultats
+
+### Clustering : combien de familles ?
+
+Nous avons fait varier k de 2 à 10, avec deux mesures :
+- l'**inertie** sur l'entraînement, pour la méthode du coude ;
+- la **silhouette** sur l'entraînement et sur les recettes de **test**, qui n'ont pas servi à placer les centres.
+
+Fiches du LLM : 404 recettes d'entraînement et 96 de test (`resultats/choix_k.csv`, `resultats/choix_k.png`).
+
+| k | 2 | 3 | 4 | 5 | 6 | 7 | **8** | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|
+| silhouette (train) | 0,199 | 0,148 | 0,152 | 0,151 | 0,149 | 0,133 | **0,152** | 0,140 | 0,139 |
+| silhouette (test) | 0,211 | 0,147 | 0,144 | 0,152 | 0,150 | 0,134 | **0,160** | 0,150 | 0,157 |
+
+- La meilleure silhouette est à k = 2, mais ce découpage n'est pas utile : il sépare seulement « au four » de « le reste ».
+- Entre 4 et 10, la silhouette sur le test est la plus haute pour **k = 8**, et c'est la valeur retenue. La courbe d'inertie ne montre pas de coude net.
+- Les silhouettes sur l'entraînement et sur le test sont proches. Les familles valent donc aussi pour des recettes non vues : le modèle ne s'est pas contenté d'apprendre les recettes d'entraînement.
+- La silhouette reste faible (environ 0,15). Les familles se chevauchent : beaucoup de recettes sont à mi-chemin entre deux familles.
+
+Les 8 familles obtenues :
+
+| Famille | Recettes | Description |
+|---|---|---|
+| 0 | 32 | desserts aux noix (noix de pécan, cream cheese) au four |
+| 1 | 41 | sans cuisson : sauces, salades, boissons |
+| 2 | 37 | pâtisseries simples (sucre, farine) au four |
+| 3 | 73 | recettes à la plaque, très variées |
+| 4 | 36 | plats de viande (poulet, oignon) au four |
+| 5 | 70 | recettes à la plaque, au beurre |
+| 6 | 98 | gâteaux, biscuits et pains (farine, œuf) au four |
+| 7 | 17 | plats de poulet à la plaque (poulet, ail) |
+
+### Sortie structurée : prompt sans exemple ou avec deux exemples (few-shot) ?
+
+Les deux prompts sont évalués sur les mêmes recettes de test. Food.com fournit la vérité pour trois champs sur quatre :
+- **temps** : comparé au `TotalTime` saisi par l'auteur ;
+- **mode de cuisson** : comparé aux mots-clés Food.com (« Oven », « Stove Top », « No Cook »…), quand un seul mode est cité ;
+- **ingrédients** : un ingrédient extrait qui n'apparaît pas dans la liste complète de la recette est compté comme « inventé ».
+
+Les deux exemples du prompt few-shot ont été rédigés par nous. Ils ne viennent pas du jeu de données, pour qu'aucune recette évaluée ne serve aussi d'exemple.
+
+Mesures sur 96 recettes de test (`resultats/evaluation_llm.csv`), avec le modèle `gemini-3.5-flash-lite`, en novembre 2026 :
+
+| | sans exemple | avec 2 exemples |
+|---|---|---|
+| temps : erreur médiane | 10 min | 10 min |
+| temps : part des recettes à ±25 % du vrai temps | 58 % | 51 % |
+| mode de cuisson : exactitude (24 recettes vérifiables) | 92 % | 96 % |
+| ingrédients : part non inventés | 97,3 % | 96,6 % |
+| tokens envoyés par recette | environ 270 | environ 635 |
+
+- **Les exemples n'apportent pas d'amélioration nette.** Le mode de cuisson gagne une recette sur 24, mais le temps est un peu moins bien estimé. Sur si peu de recettes, ces écarts ne sont pas significatifs.
+- En revanche, le prompt avec exemples coûte **2,4 fois plus de tokens**. L'application garde donc par défaut le prompt sans exemple. Le schéma Pydantic, avec la description de chaque champ, suffit à guider ce LLM.
+- Les grosses erreurs de temps sont souvent des cas ambigus. Pour « Oven-Dried Herbed Tomatoes », l'auteur indique 1 220 min et le LLM 720 min. Pour « Ezy-Sauce Tomato Relish », le LLM compte un temps de repos que l'auteur n'a pas compté.
+- Les ingrédients « inventés » viennent souvent du nom de la recette, par exemple « chocolate » dans un titre alors que la recette n'en contient pas.
+
+## Limites
+
+- **Des familles qui se chevauchent.** La silhouette est faible (environ 0,15). La famille 3 (« recettes à la plaque, très variées ») regroupe ce qui ne rentre ailleurs. Le K-Means suppose des groupes « ronds » de taille comparable, ce qui n'est pas le cas des recettes.
+- **Un vocabulaire limité.** Seuls les ingrédients présents dans au moins 2 % des recettes d'entraînement comptent. Un ingrédient rare dans la recette collée (le safran, par exemple) est ignoré par le modèle, et l'application le signale.
+- **Le coût n'est pas évalué.** Food.com ne donne aucune vérité pour le coût. Il faudrait annoter des recettes à la main.
+- **Une vérité terrain imparfaite.** Le `TotalTime` de Food.com est saisi par les auteurs, qui oublient souvent les temps de repos. Le mode de cuisson n'est vérifiable que sur 24 recettes de test, donc une seule erreur fait varier l'exactitude de 4 points.
+- **Un petit échantillon.** 500 recettes en tout, à cause du quota gratuit de Gemini (environ 500 requêtes par jour, 15 par minute, et de fréquentes erreurs 503 « modèle surchargé »).
+- **Une dépendance au LLM.** Changer de modèle ou de version change les fiches, donc les familles. Il faudrait alors réentraîner le clustering. Les recettes du corpus sont toutes en anglais.
+
+## Fichiers
+
+| Fichier | Contenu |
+|---|---|
+| `config.py` | chemins |
+| `llm.py` | schéma Pydantic, prompts, appel au LLM |
+| `features.py` | fiche → vecteur |
 | `app.py` | application Streamlit |
-
-## 2. Données
-
-**[Food.com – Recipes and Reviews](https://www.kaggle.com/datasets/irkaal/foodcom-recipes-and-reviews)**, Kaggle (auteur : irkaal), licence **CC0 : domaine public**. Il contient 522 517 recettes en anglais publiées sur Food.com. Le fichier `recipes.csv` (700 Mo) n'est pas versionné : il faut le télécharger sur Kaggle et le placer à la racine.
-
-**Notre échantillon** (`1_preparer_donnees.py`, graine 42) : 1 200 recettes, dont 981 pour l'entraînement et 219 pour le test. On garde les recettes :
-
-- notées par au moins 3 personnes, pour écarter les recettes peu fiables ;
-- dont la liste d'ingrédients est **complète**. Food.com perd souvent des ingrédients (la levure d'un pain, par exemple), et la liste des noms devient alors plus courte que celle des quantités. On ne garde que les recettes où les deux listes sont alignées, soit une sur quatre ;
-- qui appartiennent aux 20 catégories de plats les plus fréquentes. Les pseudo-catégories de durée comme « < 30 Mins » sont écartées.
-
-**Le texte envoyé au LLM** contient le nom, les ingrédients avec leurs quantités et les étapes. On n'y met **ni la durée, ni la catégorie, ni les mots-clés** : le LLM doit les déduire, comme pour une recette collée par un utilisateur. Ces champs sont gardés à part et servent de **vérité terrain** pour évaluer l'extraction.
-
-**Données rédigées par nous** :
-
-- les deux recettes d'exemple du prompt few-shot (`llm.py`). Elles sont inventées, pour qu'aucune recette évaluée ne serve d'exemple ;
-- `data/annotations_cout.csv` : 40 recettes de test dont **le coût est annoté à la main**. Food.com ne donne aucune vérité terrain pour le coût. 🛠️ *Colonne `cout_reference` à remplir (faible / moyen / élevé).*
-
-## 3. IA générative : la sortie structurée
-
-### Le schéma
-
-```python
-class FicheRecette(BaseModel):
-    ingredients_principaux: list[str]   # 3 à 6, nom générique anglais au singulier : "chicken", "flour"
-    temps_total_minutes: int            # préparation + cuisson + temps passifs (repos, levée, marinade)
-    cout_estime: Literal["faible", "moyen", "élevé"]
-    mode_cuisson: Literal["four", "plaque de cuisson", "grill ou barbecue", "friture",
-                          "mijoteuse ou autocuiseur", "micro-ondes", "sans cuisson"]
-```
-
-Chaque champ porte une `description`, que le modèle lit. Les appels se font à **température 0** : on veut une extraction stable, pas de créativité. La recette est placée entre balises `<recette>…</recette>`, et le message `system` précise que ce texte est une donnée, ce qui protège contre une injection de prompt.
-
-**Pourquoi ces choix :**
-
-- **`Literal` pour le coût et le mode de cuisson.** Le modèle ne peut répondre qu'une des valeurs prévues, ce qui donne directement des colonnes one-hot. Avec un texte libre, on obtiendrait « oven », « baked », « au four » : trois valeurs pour une seule idée.
-- **Des ingrédients génériques, en anglais.** Le clustering compare des ingrédients : « boneless skinless chicken breasts » et « chicken thighs » doivent tous les deux donner `chicken`. C'est le LLM qui fait cette normalisation, que des règles écrites à la main feraient mal. On impose l'anglais pour que le vocabulaire reste le même quand l'utilisateur colle une recette en français.
-- **Le coût en trois classes plutôt qu'en euros.** Le LLM n'a pas les prix : un montant serait une hallucination précise. Un ordre de grandeur est plus honnête.
-- **Le format est garanti, pas le contenu** (TP6) : d'où l'évaluation champ par champ ci-dessous. Après l'extraction, une petite normalisation déterministe passe les noms en minuscules, supprime les doublons et garde au plus 6 ingrédients.
-
-### L'expérience : zéro exemple ou few-shot ?
-
-On compare deux prompts sur **les mêmes recettes de test**, celles qui n'ont servi ni à écrire le prompt ni à entraîner le clustering. Le prompt « zéro exemple » contient seulement les consignes. Le prompt « few-shot » ajoute deux recettes résolues (des tours `user` / `assistant`). Chaque champ est comparé à une vérité terrain :
-
-| Champ | Vérité terrain | Métrique |
-|---|---|---|
-| temps | `TotalTime` de Food.com | erreur absolue médiane (min) ; part des recettes à ±25 % ; part sous-estimée de plus de moitié |
-| mode de cuisson | mots-clés Food.com « Oven », « Stove Top », « No Cook »… (quand un seul est présent) | exactitude, matrice de confusion |
-| ingrédients | liste complète des ingrédients de la recette | précision : part des ingrédients extraits qui figurent vraiment dans la recette (les autres sont **inventés**) |
-| coût | annotations à la main ; mot-clé « Inexpensive » (indice faible) | exactitude ; part de « faible » avec et sans le mot-clé |
-
-**Résultats** (`resultats/extraction_comparaison.csv`, modèle `…`, date `…`) :
-
-| | zéro exemple | few-shot |
-|---|---|---|
-| temps : erreur absolue médiane | … | … |
-| temps : part à ±25 % | … | … |
-| mode de cuisson : exactitude | … | … |
-| ingrédients : précision | … | … |
-| coût : exactitude (annotations) | … | … |
-| tokens envoyés par recette | … | … |
-
-*Interprétation : à rédiger après les mesures. Points à regarder : les plus grosses erreurs de temps, affichées par le script, sont-elles des temps passifs oubliés (« refrigerate overnight ») ? Le few-shot vaut-il les tokens supplémentaires, c'est-à-dire son coût ? Avec 219 recettes de test, un écart de 2 ou 3 points n'est pas significatif.*
-
-## 4. IA prédictive : le clustering
-
-### De la fiche au vecteur (`features.py`)
-
-| Variables | Codage | Pourquoi |
-|---|---|---|
-| temps | `log(1 + minutes)`, standardisé | ce sont les rapports qui comptent : 10 min contre 40 min est un écart aussi grand que 1 h contre 4 h. Sans le log, quelques recettes de 24 h écraseraient tout |
-| coût | 0 / 1 / 2, standardisé | les trois classes sont ordonnées |
-| mode de cuisson | 7 colonnes 0/1 (one-hot) | variable catégorielle sans ordre |
-| ingrédients | une colonne 0/1 par ingrédient présent dans au moins 2 % des fiches d'entraînement (multi-hot) | le vocabulaire est appris **sur l'entraînement seulement**. Un ingrédient plus rare est ignoré, et l'application le signale |
-
-**Les colonnes 0/1 ne sont pas standardisées.** C'est le piège des échelles du TP1, dans l'autre sens : un ingrédient présent dans 2 % des recettes vaudrait environ 7 après standardisation, et deux recettes qui le partagent paraîtraient très proches pour cette seule raison. En 0/1, chaque ingrédient différent ajoute 1 au carré de la distance. L'expérience B ci-dessous mesure l'effet de ce choix.
-
-### Pourquoi K-Means
-
-Il y a environ mille individus et une cinquantaine de variables, et on veut un **centre** par famille pour faire un portrait et affecter une nouvelle recette au centre le plus proche (`predict`). K-Means fait exactement cela. La CAH n'a pas de `predict` naturel. DBSCAN ne marche pas bien en dimension 50 avec des variables binaires, et il refuse d'affecter certaines recettes, alors que l'application doit toujours répondre. En revanche, K-Means range **toutes** les recettes, même celles qui ne ressemblent à aucune famille. L'application compense en signalant une **recette atypique** quand sa distance au centre dépasse celle de 95 % des recettes d'entraînement.
-
-### Expérience 1 : le choix de k
-
-On utilise le coude et la silhouette pour k de 2 à 12, sur l'entraînement (`resultats/choix_k.png`). Par défaut, le script retient le k de meilleure silhouette entre 4 et 10, et `--k` permet d'en imposer un autre. On ne prend pas k = 2 même si sa silhouette est meilleure : « sucré / salé » n'apprend rien à personne.
-
-*Résultats et choix de k : à rédiger (valeurs de silhouette, forme du coude, raison métier du choix).*
-
-### Expérience 2 : quelle représentation des recettes ?
-
-Un clustering n'a pas de bonne réponse. On peut quand même mesurer si ses familles **retrouvent une structure connue** que le modèle n'a jamais vue : les catégories Food.com (« Dessert », « Breads », « Beverages »…). On fixe le même k, on entraîne sur l'entraînement, on affecte les recettes de **test** avec `predict`, puis on mesure l'accord avec leur catégorie :
-
-- **AMI** (*adjusted mutual information*) et **ARI** (*adjusted Rand index*) valent environ 0 pour un découpage au hasard et 1 pour un accord parfait. On prend les versions **ajustées** : sur 219 recettes, la NMI d'un découpage tiré au hasard vaut déjà environ 0,07 ;
-- la **silhouette** de chaque représentation est donnée à titre indicatif. Elle **ne se compare pas** d'une ligne à l'autre, car les distances sont calculées dans des espaces différents.
-
-| Représentation | AMI test | ARI test |
-|---|---|---|
-| A. fiches LLM, colonnes 0/1 non standardisées (modèle retenu) | … | … |
-| B. fiches LLM, tout standardisé | … | … |
-| C. sans LLM : TF-IDF de la liste complète des ingrédients Food.com | … | … |
-| D. familles tirées au hasard (plancher) | ≈ 0 | ≈ 0 |
-
-La ligne C est la **référence sans IA générative**. Si elle fait aussi bien que A, le LLM n'apporte rien au clustering lui-même. Il reste alors utile pour deux choses que C ne sait pas faire : traiter une recette en texte libre sans liste d'ingrédients propre, et apporter le temps, le coût et le mode de cuisson.
-
-Le script mesure aussi la **stabilité** : l'ARI moyen entre 5 K-Means lancés avec des graines différentes (`n_init=1`). Un ARI proche de 1 signifie que les familles ne dépendent pas du hasard de l'initialisation.
-
-*Résultats : à recopier depuis `resultats/comparaison_representations.csv` et à interpréter.*
-
-### Les familles
-
-*À compléter : un tableau avec, pour chaque famille, son nom (persona), son effectif, son temps médian, ses ingrédients typiques et ses catégories Food.com dominantes (voir `modeles/familles.json`). Les noms automatiques, de la forme « ingrédients typiques — mode de cuisson », peuvent être remplacés par des noms choisis à la main dans `noms_familles.json` (`{"0": "Pâtisseries au four", …}`), que l'application lit au démarrage.*
-
-## 5. L'application
-
-- **Classer une recette** : on colle une recette ou on en tire une au hasard parmi les recettes de test. L'application affiche la fiche JSON produite par le LLM et les tokens consommés, puis la famille, la distance à chaque centre (une recette à la frontière hésite entre deux familles), les 5 recettes d'entraînement les plus proches et la position de la recette sur l'ACP.
-- **✏️ Modifier la fiche à la main** : on change le mode de cuisson, le temps ou un ingrédient, et on voit si la famille change. Cela sert pendant l'exposé (« à votre avis, si on fait cette recette sans cuisson… ? ») et montre quelles variables pèsent dans la distance.
-- **Les familles** : la projection ACP, le portrait de chaque famille et les centroïdes.
-- **Expériences** : les figures et tableaux de `resultats/`.
-
-## 6. Limites constatées
-
-*À compléter avec ce que montrent vos mesures. Limites déjà connues :*
-
-- **La vérité terrain est imparfaite.** `TotalTime` est saisi par l'auteur de la recette, parfois de façon fantaisiste. Les mots-clés de cuisson ne sont présents que pour environ 30 % des recettes. Le mot-clé « Inexpensive » n'indique qu'une tendance.
-- **Les résultats du LLM ne sont pas parfaitement reproductibles**, même à température 0. Le nom `ministral-8b-latest` désigne un modèle que le fournisseur met à jour. Il faut noter le modèle et la date de chaque mesure.
-- **Le vocabulaire d'ingrédients est figé à l'entraînement.** Un ingrédient absent (« jicama », « tofu » s'il est rare dans l'échantillon) est ignoré par le modèle. Une recette exotique tombe alors dans la famille dont les ingrédients connus sont les plus proches.
-- **K-Means suppose des familles « rondes » et de tailles comparables**, et range toute recette dans une famille, d'où l'indicateur « atypique ».
-- **L'ACP ne conserve qu'une partie de la variance** : deux familles qui se chevauchent sur le dessin peuvent être bien séparées dans l'espace complet.
-- **Le coût est subjectif** et dépend du pays et de l'époque. Le LLM l'estime sans connaître aucun prix.
-- **Coût des appels** : environ 1 200 appels pour construire le jeu, et un appel par recette dans l'application. Avec plus de recettes, il faudrait paralléliser les appels ou utiliser un modèle local (Ollama).
+| `modeles/clustering.joblib` | pipeline vectorisation + K-Means, portraits des familles |
+| `resultats/` | tableaux et figures des deux expériences |

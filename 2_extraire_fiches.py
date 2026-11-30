@@ -2,8 +2,10 @@
 
     python 2_extraire_fiches.py                       # toutes les recettes, zéro exemple
     python 2_extraire_fiches.py --limite 5            # pour tester sur 5 recettes d'abord
+    python 2_extraire_fiches.py --pause 4.2           # Gemini gratuit : 15 requêtes par minute au plus
     python 2_extraire_fiches.py --few-shot --split test --sortie data/fiches_llm_few_shot.jsonl
 
+Gemini gratuit : 15 requêtes par minute et environ 500 par jour.
 Le fichier de sortie sert de cache : une recette déjà traitée n'est jamais renvoyée au LLM,
 on peut donc interrompre le script (Ctrl+C) et le relancer.
 """
@@ -12,9 +14,10 @@ import json
 import time
 from pathlib import Path
 
-from config import ECHANTILLON, FICHES, RACINE
+import pandas as pd
+
+from config import FICHES, RACINE, RECETTES
 from llm import extraire_fiche, lire_fiches, modele_par_defaut
-from recettes import lire_echantillon
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--few-shot", action="store_true", help="ajouter deux exemples résolus au prompt")
@@ -22,10 +25,12 @@ parser.add_argument("--modele", default=None, help="nom du modèle (par défaut 
 parser.add_argument("--split", choices=["train", "test", "tout"], default="tout")
 parser.add_argument("--limite", type=int, default=None, help="nombre maximal de recettes à traiter")
 parser.add_argument("--sortie", type=Path, default=FICHES)
+parser.add_argument("--pause", type=float, default=0,
+                    help="secondes entre deux appels (Gemini gratuit : 15 requêtes/min, donc --pause 4.2)")
 args = parser.parse_args()
 sortie = args.sortie if args.sortie.is_absolute() else RACINE / args.sortie
 
-df = lire_echantillon(ECHANTILLON)
+df = pd.read_csv(RECETTES)
 if args.split != "tout":
     df = df[df["split"] == args.split]
 deja = set(lire_fiches(sortie))
@@ -50,6 +55,7 @@ with sortie.open("a", encoding="utf-8") as f:
             erreurs += 1
         f.write(json.dumps(enregistrement, ensure_ascii=False) + "\n")
         f.flush()
+        time.sleep(args.pause)
         if n % 25 == 0 or n == len(a_faire):
             duree = time.perf_counter() - debut
             print(f"{n}/{len(a_faire)} | {duree / n:.2f} s par recette | erreurs : {erreurs} "
