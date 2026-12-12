@@ -27,6 +27,7 @@ Pour tout refaire depuis le début, dans l'ordre :
 | `2_extraire_fiches.py --few-shot --split test --pause 4.2 --sortie data/fiches_llm_few_shot.jsonl` | même chose avec le prompt à deux exemples, sur le test seulement |
 | `3_entrainer_clustering.py` | expérience sur k, entraînement du K-Means, sauvegarde avec `joblib` |
 | `4_evaluer_llm.py` | expérience : prompt sans exemple contre prompt avec deux exemples |
+| `5_tester_sensibilite.py` | expérience : quel champ de la fiche décide de la famille ? |
 
 Le script 2 sert aussi de cache : une recette déjà traitée n'est jamais renvoyée au LLM. On peut donc l'arrêter et le relancer.
 
@@ -84,23 +85,38 @@ Fiches du LLM : 404 recettes d'entraînement et 96 de test (`resultats/choix_k.c
 | silhouette (train) | 0,199 | 0,148 | 0,152 | 0,151 | 0,149 | 0,133 | **0,152** | 0,140 | 0,139 |
 | silhouette (test) | 0,211 | 0,147 | 0,144 | 0,152 | 0,150 | 0,134 | **0,160** | 0,150 | 0,157 |
 
-- La meilleure silhouette est à k = 2, mais ce découpage n'est pas utile : il sépare seulement « au four » de « le reste ».
+- La meilleure silhouette est à k = 2, mais ce découpage n'est pas utile : il sépare seulement les recettes à coût « faible » des autres (voir l'expérience de sensibilité ci-dessous).
 - Entre 4 et 10, la silhouette sur le test est la plus haute pour **k = 8**, et c'est la valeur retenue. La courbe d'inertie ne montre pas de coude net.
 - Les silhouettes sur l'entraînement et sur le test sont proches. Les familles valent donc aussi pour des recettes non vues : le modèle ne s'est pas contenté d'apprendre les recettes d'entraînement.
 - La silhouette reste faible (environ 0,15). Les familles se chevauchent : beaucoup de recettes sont à mi-chemin entre deux familles.
 
 Les 8 familles obtenues :
 
-| Famille | Recettes | Description |
+| Famille | Recettes | Coût | Description |
+|---|---|---|---|
+| 0 | 32 | moyen | desserts aux noix (noix de pécan, cream cheese) au four |
+| 1 | 41 | faible | sans cuisson : sauces, salades, boissons |
+| 2 | 37 | faible | pâtisseries simples (sucre, farine) au four |
+| 3 | 73 | moyen | recettes à la plaque, très variées |
+| 4 | 36 | moyen | plats de viande (poulet, oignon) au four |
+| 5 | 70 | faible | recettes à la plaque, au beurre |
+| 6 | 98 | faible | gâteaux, biscuits et pains (farine, œuf) au four |
+| 7 | 17 | moyen | plats de poulet à la plaque (poulet, ail) |
+
+Chaque famille est presque « pure » en coût : 4 familles à coût faible, 4 à coût moyen. L'expérience suivante explique pourquoi.
+
+### Clustering : quel champ de la fiche décide de la famille ?
+
+`5_tester_sensibilite.py` reprend les 96 fiches de test et modifie **un seul champ** à la fois, puis regarde si le K-Means enregistré change la recette de famille (`resultats/sensibilite.csv`) :
+
+| champ modifié | recettes qui changent de famille | distance au carré ajoutée (médiane) |
 |---|---|---|
-| 0 | 32 | desserts aux noix (noix de pécan, cream cheese) au four |
-| 1 | 41 | sans cuisson : sauces, salades, boissons |
-| 2 | 37 | pâtisseries simples (sucre, farine) au four |
-| 3 | 73 | recettes à la plaque, très variées |
-| 4 | 36 | plats de viande (poulet, oignon) au four |
-| 5 | 70 | recettes à la plaque, au beurre |
-| 6 | 98 | gâteaux, biscuits et pains (farine, œuf) au four |
-| 7 | 17 | plats de poulet à la plaque (poulet, ail) |
+| coût (faible ↔ moyen) | **96 / 96** | 3,69 |
+| mode de cuisson (four ↔ plaque) | 63 / 96 | 2,00 |
+
+- **Le coût décide seul de la moitié du découpage.** Modifier le coût fait changer de famille *toutes* les recettes. À k = 2, les deux groupes correspondent exactement à « coût faible » (246 recettes) contre « coût moyen ou élevé » (158), alors que le four est réparti dans les deux.
+- L'explication est géométrique : après standardisation, passer de « faible » à « moyen » déplace la recette d'environ 1,9 écart-type, soit une distance au carré de 3,7. Changer de mode de cuisson (one-hot) ne coûte que 2 (un 1 qui devient 0, un 0 qui devient 1), et un ingrédient seulement 1.
+- C'est un choix de pondération, et il est discutable : le coût est le champ le moins fiable de la fiche (il n'est pas évalué, voir plus bas), mais c'est lui qui pèse le plus. Diviser la colonne coût par 2, ou la retirer, donnerait des familles davantage fondées sur les ingrédients.
 
 ### Sortie structurée : prompt sans exemple ou avec deux exemples (few-shot) ?
 
@@ -128,6 +144,7 @@ Mesures sur 96 recettes de test (`resultats/evaluation_llm.csv`), avec le modèl
 
 ## Limites
 
+- **Un coût qui pèse trop lourd.** Le coût estimé par le LLM, champ non vérifié, sépare à lui seul les familles en deux moitiés (expérience de sensibilité). Un LLM qui hésite entre « faible » et « moyen » change donc la famille de la recette.
 - **Des familles qui se chevauchent.** La silhouette est faible (environ 0,15). La famille 3 (« recettes à la plaque, très variées ») regroupe ce qui ne rentre ailleurs. Le K-Means suppose des groupes « ronds » de taille comparable, ce qui n'est pas le cas des recettes.
 - **Un vocabulaire limité.** Seuls les ingrédients présents dans au moins 2 % des recettes d'entraînement comptent. Un ingrédient rare dans la recette collée (le safran, par exemple) est ignoré par le modèle, et l'application le signale.
 - **Le coût n'est pas évalué.** Food.com ne donne aucune vérité pour le coût. Il faudrait annoter des recettes à la main.
@@ -144,4 +161,4 @@ Mesures sur 96 recettes de test (`resultats/evaluation_llm.csv`), avec le modèl
 | `features.py` | fiche → vecteur |
 | `app.py` | application Streamlit |
 | `modeles/clustering.joblib` | pipeline vectorisation + K-Means, portraits des familles |
-| `resultats/` | tableaux et figures des deux expériences |
+| `resultats/` | tableaux et figures des expériences |
