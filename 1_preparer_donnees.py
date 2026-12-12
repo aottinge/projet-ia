@@ -32,9 +32,15 @@ def vecteur_r(valeur):
 
 
 def duree_minutes(iso):
-    """Durée ISO 8601 : 'PT1H30M' -> 90."""
-    m = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?", iso) if isinstance(iso, str) else None
-    return int(m.group(1) or 0) * 60 + int(m.group(2) or 0) if m and (m.group(1) or m.group(2)) else None
+    """Durée ISO 8601 : 'PT1H30M' -> 90. Renvoie None si le format est inconnu."""
+    if not isinstance(iso, str):
+        return None
+    m = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?", iso)   # groupe 1 = heures, groupe 2 = minutes
+    if m is None or (m.group(1) is None and m.group(2) is None):
+        return None
+    heures = int(m.group(1) or 0)
+    minutes = int(m.group(2) or 0)
+    return heures * 60 + minutes
 
 
 def mode_cuisson(mots_cles):

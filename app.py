@@ -9,8 +9,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from config import MODELE, RECETTES, RESULTATS
-from llm import extraire_fiche, modele_par_defaut
+from config import FICHES, MODELE, RECETTES, RESULTATS
+from llm import FicheRecette, extraire_fiche, lire_fiches, modele_par_defaut
 
 st.set_page_config(page_title="Familles de recettes", page_icon="🍲", layout="wide")
 
@@ -18,13 +18,17 @@ st.set_page_config(page_title="Familles de recettes", page_icon="🍲", layout="
 @st.cache_resource
 def charger():
     """Chargé une seule fois : l'application ne réentraîne jamais le modèle."""
-    return joblib.load(MODELE), pd.read_csv(RECETTES).query("split == 'test'")
+    recettes = pd.read_csv(RECETTES)
+    # Secours si le LLM ne répond pas : texte d'une recette du corpus -> fiche déjà produite par le LLM (étape 2)
+    fiches = lire_fiches(FICHES)
+    fiches_connues = {t.strip(): fiches[i] for i, t in zip(recettes["RecipeId"], recettes["texte"]) if i in fiches}
+    return joblib.load(MODELE), recettes.query("split == 'test'"), fiches_connues
 
 
 if not MODELE.exists():
     st.error("Modèle introuvable : lancez d'abord 3_entrainer_clustering.py (voir le README).")
     st.stop()
-sauvegarde, test = charger()
+sauvegarde, test, fiches_connues = charger()
 pipeline, familles, train = sauvegarde["pipeline"], sauvegarde["familles"], sauvegarde["train"]
 vect, kmeans = pipeline[0], pipeline[-1]
 
@@ -43,13 +47,15 @@ def portrait(f):
 st.title("🍲 Familles de recettes")
 st.caption(f"LLM : `{modele_par_defaut()}` · K-Means à {sauvegarde['k']} familles, "
            f"entraîné sur {len(train)} recettes Food.com")
-# Onglet « Classer une recette » masqué pour l'instant : passer à True pour le réafficher.
-AFFICHER_CLASSER = False
-noms_onglets = (["Classer une recette"] if AFFICHER_CLASSER else []) + ["Les familles", "Expériences"]
-*onglet_classer, onglet_familles, onglet_exp = st.tabs(noms_onglets)
+# Onglets masqués pour l'instant (seulement à l'affichage, le code reste) : passer à True pour les réafficher.
+AFFICHER_CLASSER = True
+AFFICHER_EXPERIENCES = False
+noms_onglets = (["Classer une recette"] if AFFICHER_CLASSER else []) + ["Les familles"] \
+               + (["Expériences"] if AFFICHER_EXPERIENCES else [])
+onglets = dict(zip(noms_onglets, st.tabs(noms_onglets)))
 
 if AFFICHER_CLASSER:
-    with onglet_classer[0]:
+    with onglets["Classer une recette"]:
         if "texte" not in st.session_state:
             st.session_state.texte = test["texte"].iloc[0]
         if st.button("🎲 Prendre une recette de test au hasard"):
@@ -62,8 +68,14 @@ if AFFICHER_CLASSER:
                 with st.spinner("Le LLM remplit la fiche…"):
                     fiche, _ = extraire_fiche(texte, few_shot=few_shot)
             except Exception as e:
-                st.error(f"Échec de l'appel au LLM : {e}")
-                st.stop()
+                if texte.strip() not in fiches_connues:
+                    st.error(f"Échec de l'appel au LLM : {e}")
+                    st.stop()
+                # Le LLM ne répond pas (souvent une erreur 503 chez Gemini), mais cette recette est dans le corpus :
+                # on montre la fiche que le LLM avait produite lors de l'extraction (data/fiches_llm.jsonl).
+                st.warning(f"Le LLM ne répond pas ({type(e).__name__}). Fiche affichée : celle que le LLM "
+                           "avait déjà produite pour cette recette (prompt sans exemple, data/fiches_llm.jsonl).")
+                fiche = FicheRecette(**fiches_connues[texte.strip()])
             fiche = fiche.model_dump()
             gauche, droite = st.columns(2)
             with gauche:
@@ -82,22 +94,23 @@ if AFFICHER_CLASSER:
             st.subheader(f"Portrait de la famille {f}")
             portrait(f)
 
-with onglet_familles:
+with onglets["Les familles"]:
     for f in familles:
         with st.expander(f"Famille {f} · {familles[f]['nom']} ({familles[f]['effectif']} recettes)"):
             portrait(f)
 
-with onglet_exp:
-    st.subheader("Clustering : combien de familles ?")
-    if (RESULTATS / "choix_k.csv").exists():
-        st.image(str(RESULTATS / "choix_k.png"))
-        st.dataframe(pd.read_csv(RESULTATS / "choix_k.csv"), hide_index=True)
-        st.caption("Silhouette : proche de 1 si chaque recette est bien plus proche de sa famille que des autres, "
-                   "proche de 0 si les familles se chevauchent. Celle du test est calculée sur des recettes "
-                   "qui n'ont pas servi à l'entraînement.")
-    st.subheader("Sortie structurée : prompt sans exemple ou avec deux exemples ?")
-    if (RESULTATS / "evaluation_llm.csv").exists():
-        st.dataframe(pd.read_csv(RESULTATS / "evaluation_llm.csv", index_col=0))
-        st.caption("Évalué sur les recettes de test, par comparaison aux données de Food.com.")
-    else:
-        st.info("Lancez 4_evaluer_llm.py pour afficher cette expérience.")
+if AFFICHER_EXPERIENCES:
+    with onglets["Expériences"]:
+        st.subheader("Clustering : combien de familles ?")
+        if (RESULTATS / "choix_k.csv").exists():
+            st.image(str(RESULTATS / "choix_k.png"))
+            st.dataframe(pd.read_csv(RESULTATS / "choix_k.csv"), hide_index=True)
+            st.caption("Silhouette : proche de 1 si chaque recette est bien plus proche de sa famille que des autres, "
+                       "proche de 0 si les familles se chevauchent. Celle du test est calculée sur des recettes "
+                       "qui n'ont pas servi à l'entraînement.")
+        st.subheader("Sortie structurée : prompt sans exemple ou avec deux exemples ?")
+        if (RESULTATS / "evaluation_llm.csv").exists():
+            st.dataframe(pd.read_csv(RESULTATS / "evaluation_llm.csv", index_col=0))
+            st.caption("Évalué sur les recettes de test, par comparaison aux données de Food.com.")
+        else:
+            st.info("Lancez 4_evaluer_llm.py pour afficher cette expérience.")

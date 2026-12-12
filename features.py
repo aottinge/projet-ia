@@ -25,20 +25,34 @@ MODES = list(get_args(ModeCuisson))
 
 
 class VectoriseurFiche(BaseEstimator, TransformerMixin):
+    """Transformateur scikit-learn : fit() apprend sur l'entraînement, transform() s'applique à tout."""
+
     def __init__(self, freq_min=0.02):
         self.freq_min = freq_min
 
     def _brut(self, fiches):
-        df = pd.DataFrame(fiches) if not isinstance(fiches, pd.DataFrame) else fiches
-        temps = np.log1p(df["temps_total_minutes"].astype(float).to_numpy())[:, None]
-        cout = df["cout_estime"].map(COUTS.index).to_numpy(dtype=float)[:, None]
-        modes = np.array([[m == mode for mode in MODES] for m in df["mode_cuisson"]], dtype=float)
-        ingr = np.array([[v in liste for v in self.vocabulaire_] for liste in df["ingredients_principaux"]],
-                        dtype=float).reshape(len(df), len(self.vocabulaire_))
-        return np.hstack([temps, cout, modes, ingr])
+        """Fiches -> matrice (une ligne par recette), avant standardisation."""
+        df = pd.DataFrame(fiches)
+
+        # 1 colonne : le temps, en log (10 -> 40 min compte autant que 1 h -> 4 h)
+        temps = np.log1p(df["temps_total_minutes"].astype(float))
+
+        # 1 colonne : le coût, en nombre (faible = 0, moyen = 1, élevé = 2), car c'est un ordre
+        cout = df["cout_estime"].map(COUTS.index).astype(float)
+
+        # 7 colonnes : le mode de cuisson en one-hot (1 dans la colonne du mode, 0 ailleurs)
+        modes = [[1.0 if m == mode else 0.0 for mode in MODES] for m in df["mode_cuisson"]]
+
+        # une colonne par ingrédient du vocabulaire : 1 s'il est dans la recette (multi-hot)
+        ingredients = [[1.0 if v in liste else 0.0 for v in self.vocabulaire_]
+                       for liste in df["ingredients_principaux"]]
+        ingredients = np.array(ingredients).reshape(len(df), len(self.vocabulaire_))
+
+        return np.column_stack([temps, cout, np.array(modes), ingredients])
 
     def fit(self, fiches, y=None):
-        df = pd.DataFrame(fiches) if not isinstance(fiches, pd.DataFrame) else fiches
+        df = pd.DataFrame(fiches)
+        # Vocabulaire : ingrédients présents dans au moins freq_min (2 %) des recettes d'entraînement
         compte = pd.Series([i for liste in df["ingredients_principaux"] for i in set(liste)]).value_counts()
         self.vocabulaire_ = sorted(compte[compte >= self.freq_min * len(df)].index)
         self.scaler_ = StandardScaler().fit(self._brut(df)[:, :2])   # temps et coût seulement
