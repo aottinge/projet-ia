@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from config import FICHES, MODELE, RECETTES, RESULTATS
+from config import FICHES, MODELE, RECETTES
 from llm import FicheRecette, extraire_fiche, lire_fiches, modele_par_defaut
 
 st.set_page_config(page_title="Familles de recettes", page_icon="🍲", layout="wide")
@@ -47,11 +47,9 @@ def portrait(f):
 st.title("🍲 Familles de recettes")
 st.caption(f"LLM : `{modele_par_defaut()}` · K-Means à {sauvegarde['k']} familles, "
            f"entraîné sur {len(train)} recettes Food.com")
-# Onglets masqués pour l'instant (seulement à l'affichage, le code reste) : passer à True pour les réafficher.
+# Onglet « Classer une recette » masquable : passer à False pour le cacher.
 AFFICHER_CLASSER = True
-AFFICHER_EXPERIENCES = False
-noms_onglets = (["Classer une recette"] if AFFICHER_CLASSER else []) + ["Les familles"] \
-               + (["Expériences"] if AFFICHER_EXPERIENCES else [])
+noms_onglets = (["Classer une recette"] if AFFICHER_CLASSER else []) + ["Les familles"]
 onglets = dict(zip(noms_onglets, st.tabs(noms_onglets)))
 
 if AFFICHER_CLASSER:
@@ -98,19 +96,3 @@ with onglets["Les familles"]:
     for f in familles:
         with st.expander(f"Famille {f} · {familles[f]['nom']} ({familles[f]['effectif']} recettes)"):
             portrait(f)
-
-if AFFICHER_EXPERIENCES:
-    with onglets["Expériences"]:
-        st.subheader("Clustering : combien de familles ?")
-        if (RESULTATS / "choix_k.csv").exists():
-            st.image(str(RESULTATS / "choix_k.png"))
-            st.dataframe(pd.read_csv(RESULTATS / "choix_k.csv"), hide_index=True)
-            st.caption("Silhouette : proche de 1 si chaque recette est bien plus proche de sa famille que des autres, "
-                       "proche de 0 si les familles se chevauchent. Celle du test est calculée sur des recettes "
-                       "qui n'ont pas servi à l'entraînement.")
-        st.subheader("Sortie structurée : prompt sans exemple ou avec deux exemples ?")
-        if (RESULTATS / "evaluation_llm.csv").exists():
-            st.dataframe(pd.read_csv(RESULTATS / "evaluation_llm.csv", index_col=0))
-            st.caption("Évalué sur les recettes de test, par comparaison aux données de Food.com.")
-        else:
-            st.info("Lancez 4_evaluer_llm.py pour afficher cette expérience.")
