@@ -1,15 +1,12 @@
 """Étape 3 (IA prédictive) : regrouper les recettes en familles avec un K-Means, puis sauvegarder le modèle.
 
     python 3_entrainer_clustering.py          # k = meilleure silhouette sur le test, entre 4 et 10
-    python 3_entrainer_clustering.py --k 6    # k imposé
 
 Expérience : on fait varier k (le nombre de familles) de 2 à 10 et on mesure
   - l'inertie sur l'entraînement (méthode du coude) ;
   - la silhouette sur les recettes de TEST, qui n'ont pas servi à placer les centres.
 Sorties : modeles/clustering.joblib, resultats/choix_k.csv, resultats/choix_k.png
 """
-import argparse
-
 import joblib
 import matplotlib
 import numpy as np
@@ -24,10 +21,6 @@ from llm import lire_fiches
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-
-parser = argparse.ArgumentParser()
-parser.add_argument("--k", type=int, default=None)
-args = parser.parse_args()
 
 # 1. Les recettes et leur fiche LLM
 fiches = lire_fiches(FICHES)
@@ -66,7 +59,7 @@ a2.legend()
 fig.tight_layout()
 fig.savefig(RESULTATS / "choix_k.png", dpi=120)
 
-k = args.k or int(choix[choix["k"].between(4, 10)].sort_values("silhouette (test)").iloc[-1]["k"])
+k = int(choix[choix["k"].between(4, 10)].sort_values("silhouette (test)").iloc[-1]["k"])
 print(f"\nk retenu : {k}")
 
 # 3. Modèle final et portrait de chaque famille

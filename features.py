@@ -62,7 +62,3 @@ class VectoriseurFiche(BaseEstimator, TransformerMixin):
         X = self._brut(fiches)
         X[:, :2] = self.scaler_.transform(X[:, :2])
         return X
-
-    def get_feature_names_out(self, input_features=None):
-        return np.array(["temps (log)", "coût"] + [f"cuisson : {m}" for m in MODES]
-                        + [f"ingrédient : {v}" for v in self.vocabulaire_])
