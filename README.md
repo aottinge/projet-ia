@@ -18,6 +18,12 @@ streamlit run app.py
 
 Le modèle entraîné (`modeles/`), les fiches du LLM (`data/`) et les résultats (`resultats/`) sont dans le dépôt. L'application se lance donc directement. Seul le bouton « Analyser » appelle le LLM et a besoin de la clé.
 
+L'application a deux onglets :
+- **Classer une recette** : on colle une recette (ou on en prend une de test au hasard). À gauche, la fiche JSON produite par le LLM ; à droite, la famille choisie par le K-Means et la distance de la recette au centre de chaque famille. Si le LLM ne répond pas et que la recette fait partie du corpus, l'application affiche la fiche déjà produite lors de l'extraction, avec un avertissement.
+- **Les familles** : le portrait de chacune des 8 familles.
+
+Trois recettes de démonstration, avec leur fiche et leur famille attendues, sont dans `demo/DEMO.md`.
+
 Pour tout refaire depuis le début, dans l'ordre :
 
 | Script | Rôle |
@@ -52,21 +58,23 @@ Le schéma est une classe Pydantic `FicheRecette` :
 | `cout_estime` | `Literal["faible", "moyen", "élevé"]` |
 | `mode_cuisson` | `Literal` parmi 7 valeurs : four, plaque de cuisson, grill ou barbecue, friture, mijoteuse ou autocuiseur, micro-ondes, sans cuisson |
 
-L'appel se fait avec `client.chat.completions.parse(response_format=FicheRecette)` et une température de 0. Les `Literal` interdisent au LLM d'inventer une valeur, par exemple « bon marché » au lieu de « faible ». La recette est placée entre des balises `<recette>`, et le prompt système précise que ce texte est une donnée, pas une instruction.
+L'appel se fait avec `client.chat.completions.parse(response_format=FicheRecette)` et une température de 0. Les `Literal` interdisent au LLM d'inventer une valeur, par exemple « bon marché » au lieu de « faible ». La recette est placée entre des balises `<recette>`, et le prompt système précise que ce texte est une donnée, pas une instruction (protection contre l'injection de prompt).
+
+**Le format est garanti, pas le contenu.** Le schéma oblige le LLM à choisir entre « faible », « moyen » et « élevé », mais pas à choisir la bonne valeur. Une fiche peut donc être valide et fausse, d'où l'évaluation de chaque champ (voir les expériences).
 
 **Sans le LLM, pas de clustering possible.** Une recette collée par l'utilisateur est un texte libre, alors que le K-Means a besoin de nombres. C'est la fiche qui fait le lien.
 
 ### IA prédictive : clustering K-Means (`features.py`, `3_entrainer_clustering.py`)
 
-Chaque fiche devient un vecteur :
-- le temps, sous la forme `log(1 + minutes)` puis standardisé ;
-- le coût (0, 1 ou 2), standardisé ;
-- le mode de cuisson, en one-hot ;
-- les ingrédients, en multi-hot : une colonne par ingrédient présent dans au moins 2 % des recettes d'entraînement.
+Chaque fiche devient un vecteur de **50 nombres** :
+- 1 pour le temps, sous la forme `log(1 + minutes)` puis standardisé ;
+- 1 pour le coût (0, 1 ou 2), standardisé ;
+- 7 pour le mode de cuisson, en one-hot (une case par mode) ;
+- 41 pour les ingrédients, en multi-hot : une case par ingrédient présent dans au moins 2 % des recettes d'entraînement.
 
 Les colonnes 0/1 ne sont pas standardisées. Sinon, un ingrédient rare prendrait une valeur d'environ 7 et écraserait tout le reste dans les distances.
 
-Le K-Means (`n_init=10`) regroupe les recettes d'entraînement. Chaque famille est décrite par son effectif, son temps médian, son coût, ses ingrédients et modes fréquents, et ses recettes les plus proches du centre. Le modèle est enregistré avec `joblib` et chargé une seule fois par l'application (`st.cache_resource`).
+Le K-Means (`n_init=10`) regroupe les recettes d'entraînement. Chaque famille est décrite par son effectif, son temps médian, son coût, ses ingrédients et modes fréquents, et ses recettes les plus proches du centre. Le K-Means ne donne que des numéros : le script 3 propose un nom à partir des deux ingrédients les plus sur-représentés dans la famille et de son mode de cuisson le plus fréquent, et c'est nous qui avons choisi, en lisant ces portraits, les noms en français affichés dans l'application. Le modèle est enregistré avec `joblib` et chargé une seule fois par l'application (`st.cache_resource`).
 
 **Sans le clustering, pas de famille.** Le LLM sait décrire une recette, mais il ne connaît pas les familles qui structurent ce corpus.
 
@@ -118,6 +126,8 @@ Chaque famille est presque « pure » en coût : 4 familles à coût faible, 4 �
 - L'explication est géométrique : après standardisation, passer de « faible » à « moyen » déplace la recette d'environ 1,9 écart-type, soit une distance au carré de 3,7. Changer de mode de cuisson (one-hot) ne coûte que 2 (un 1 qui devient 0, un 0 qui devient 1), et un ingrédient seulement 1.
 - C'est un choix de pondération, et il est discutable : le coût est le champ le moins fiable de la fiche (il n'est pas évalué, voir plus bas), mais c'est lui qui pèse le plus. Diviser la colonne coût par 2, ou la retirer, donnerait des familles davantage fondées sur les ingrédients.
 
+Les recettes de démonstration (`demo/DEMO.md`) le montrent sur un exemple. Le poulet sauté à l'ail (2 blancs, 15 min, coût « faible ») tombe dans la famille 5, « recettes à la plaque, au beurre ». Le poulet mariné (4 blancs, 2 h de marinade, coût « moyen ») a les mêmes ingrédients principaux et le même mode de cuisson, mais tombe dans la famille 7, « plats de poulet à la plaque ». Avec seulement 2 blancs de poulet, le LLM estime le coût « faible », et la même recette marinée tombe dans la famille 2, « pâtisseries simples au four » : l'estimation du coût par le LLM décide de la famille.
+
 ### Sortie structurée : prompt sans exemple ou avec deux exemples (few-shot) ?
 
 Les deux prompts sont évalués sur les mêmes recettes de test. Food.com fournit la vérité pour trois champs sur quatre :
@@ -145,9 +155,10 @@ Mesures sur 96 recettes de test (`resultats/evaluation_llm.csv`), avec le modèl
 ## Limites
 
 - **Un coût qui pèse trop lourd.** Le coût estimé par le LLM, champ non vérifié, sépare à lui seul les familles en deux moitiés (expérience de sensibilité). Un LLM qui hésite entre « faible » et « moyen » change donc la famille de la recette.
-- **Des familles qui se chevauchent.** La silhouette est faible (environ 0,15). La famille 3 (« recettes à la plaque, très variées ») regroupe ce qui ne rentre ailleurs. Le K-Means suppose des groupes « ronds » de taille comparable, ce qui n'est pas le cas des recettes.
+- **Des familles qui se chevauchent.** La silhouette est faible (environ 0,15). La famille 3 (« recettes à la plaque, très variées ») regroupe ce qui ne rentre ailleurs. Le K-Means suppose des groupes « ronds » de taille comparable (les nôtres vont de 17 à 98 recettes), ce qui n'est pas le cas des recettes. On essaierait une classification ascendante hiérarchique (CAH) ou DBSCAN.
+- **Un score de test un peu optimiste.** k a été choisi d'après la silhouette sur le test : ces recettes ont donc servi à choisir le modèle. Il faudrait un jeu de validation séparé, et garder le test pour la mesure finale.
 - **Un vocabulaire limité.** Seuls les ingrédients présents dans au moins 2 % des recettes d'entraînement comptent. Un ingrédient rare dans la recette collée (le safran, par exemple) est ignoré par le modèle, et l'application le signale.
-- **Le coût n'est pas évalué.** Food.com ne donne aucune vérité pour le coût. Il faudrait annoter des recettes à la main.
+- **Le coût n'est pas évalué.** Food.com ne donne aucune vérité pour le coût. Il faudrait l'annoter à la main sur une cinquantaine de recettes.
 - **Une vérité terrain imparfaite.** Le `TotalTime` de Food.com est saisi par les auteurs, qui oublient souvent les temps de repos. Le mode de cuisson n'est vérifiable que sur 24 recettes de test, donc une seule erreur fait varier l'exactitude de 4 points.
 - **Un petit échantillon.** 500 recettes en tout, à cause du quota gratuit de Gemini (environ 500 requêtes par jour, 15 par minute, et de fréquentes erreurs 503 « modèle surchargé »).
 - **Une dépendance au LLM.** Changer de modèle ou de version change les fiches, donc les familles. Il faudrait alors réentraîner le clustering. Les recettes du corpus sont toutes en anglais.
