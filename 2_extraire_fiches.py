@@ -32,7 +32,7 @@ if args.split != "tout":
     df = df[df["split"] == args.split]
 deja = set(lire_fiches(sortie))
 a_faire = df[~df["RecipeId"].isin(deja)]
-modele = modele_par_defaut()   # LLM_MODEL du .env
+modele = modele_par_defaut()
 print(f"Modèle : {modele} | few-shot : {args.few_shot} | déjà faites : {len(deja)} | à faire : {len(a_faire)}")
 
 tokens_entree = tokens_sortie = erreurs = 0
@@ -45,7 +45,7 @@ with sortie.open("a", encoding="utf-8") as f:
             enregistrement["fiche"] = fiche.model_dump()
             tokens_entree += reponse.usage.prompt_tokens
             tokens_sortie += reponse.usage.completion_tokens
-        except Exception as e:  # on note l'erreur et on continue : une recette ratée ne bloque pas les autres
+        except Exception as e:
             enregistrement["erreur"] = f"{type(e).__name__}: {e}"
             erreurs += 1
         f.write(json.dumps(enregistrement, ensure_ascii=False) + "\n")

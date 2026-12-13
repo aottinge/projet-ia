@@ -47,8 +47,6 @@ def consigne(texte):
     return f"Remplis la fiche de la recette ci-dessous.\n<recette>\n{texte}\n</recette>"
 
 
-# Few-shot : deux recettes rédigées par nous (elles ne viennent pas du jeu de données, pour
-# qu'aucune recette évaluée ne serve d'exemple), avec la fiche attendue.
 EXEMPLES = [
     ("""Lemon Garlic Shrimp Pasta
 
@@ -105,7 +103,7 @@ def client():
         if not os.environ.get("LLM_API_KEY"):
             raise RuntimeError("Clé d'API absente : créez le fichier .env (voir .env.example).")
         _client = OpenAI(base_url=os.environ["LLM_BASE_URL"], api_key=os.environ["LLM_API_KEY"],
-                         timeout=60, max_retries=0)  # les nouveaux essais sont gérés par appeler()
+                         timeout=60, max_retries=0)
     return _client
 
 
@@ -124,7 +122,6 @@ def appeler(messages, modele=None, response_format=None, **parametres):
                 model=modele or modele_par_defaut(), messages=messages,
                 response_format=response_format, **parametres)
         except (RateLimitError, InternalServerError, APITimeoutError) as e:
-            # 429 : trop de requêtes ; 503 : modèle surchargé (fréquent chez Gemini) ; délai dépassé
             attente = 2 ** essai
             print(f"{type(e).__name__} : nouvel essai dans {attente} s")
             time.sleep(attente)
@@ -145,12 +142,12 @@ def normaliser(fiche: FicheRecette) -> FicheRecette:
 def extraire_fiche(texte, few_shot=False, modele=None):
     """Recette en texte libre -> (FicheRecette, réponse brute de l'API pour les tokens)."""
     options = {}
-    if os.environ.get("LLM_REASONING_EFFORT"):  # modèles qui « raisonnent » (Gemini…) : voir README
+    if os.environ.get("LLM_REASONING_EFFORT"):
         options["reasoning_effort"] = os.environ["LLM_REASONING_EFFORT"]
     reponse = appeler(messages_extraction(texte, few_shot), modele=modele, response_format=FicheRecette,
                       temperature=0, max_tokens=int(os.environ.get("LLM_MAX_TOKENS", 300)), **options)
     fiche = reponse.choices[0].message.parsed
-    if fiche is None:  # refus ou JSON coupé (finish_reason == "length")
+    if fiche is None:
         raise ValueError(f"pas de fiche (arrêt : {reponse.choices[0].finish_reason})")
     return normaliser(fiche), reponse
 

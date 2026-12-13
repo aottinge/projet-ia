@@ -15,7 +15,6 @@ from config import CSV_BRUT, GRAINE, RECETTES
 N_RECETTES = 500
 PART_TEST = 1 / 6
 
-# Mots-clés Food.com qui indiquent le mode de cuisson : ils servent de vérité pour évaluer le LLM.
 MOTS_CLES_CUISSON = {"Oven": "four", "Stove Top": "plaque de cuisson", "Stir Fry": "plaque de cuisson",
                      "Broil/Grill": "grill ou barbecue", "Deep Fried": "friture",
                      "Pressure Cooker": "mijoteuse ou autocuiseur", "Microwave": "micro-ondes",
@@ -35,7 +34,7 @@ def duree_minutes(iso):
     """Durée ISO 8601 : 'PT1H30M' -> 90. Renvoie None si le format est inconnu."""
     if not isinstance(iso, str):
         return None
-    m = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?", iso)   # groupe 1 = heures, groupe 2 = minutes
+    m = re.fullmatch(r"PT(?:(\d+)H)?(?:(\d+)M)?", iso)
     if m is None or (m.group(1) is None and m.group(2) is None):
         return None
     heures = int(m.group(1) or 0)
@@ -62,13 +61,10 @@ df = pd.read_csv(CSV_BRUT, usecols=["RecipeId", "Name", "TotalTime", "RecipeCate
                                     "RecipeIngredientQuantities", "RecipeIngredientParts", "RecipeInstructions"])
 print(f"{len(df):,} recettes")
 
-# Nettoyage : recettes notées au moins 3 fois, durée plausible, catégorie qui décrit un plat
 df = df[df["ReviewCount"] >= 3]
-df = df[~df["RecipeCategory"].fillna("<").str.startswith("<")]   # écarte « < 30 Mins », etc.
+df = df[~df["RecipeCategory"].fillna("<").str.startswith("<")]
 df["temps_reel_minutes"] = df["TotalTime"].map(duree_minutes)
 df = df[df["temps_reel_minutes"].between(1, 48 * 60)]
-# Food.com perd parfois des ingrédients (la liste des noms est plus courte que celle des quantités) :
-# on garde les recettes où les deux listes sont alignées, pour que le texte soit complet.
 df = df[df["RecipeIngredientParts"].map(lambda v: len(vecteur_r(v)))
         == df["RecipeIngredientQuantities"].map(lambda v: len(vecteur_r(v)))]
 df = df[df["RecipeIngredientParts"].notna()]
@@ -87,7 +83,6 @@ sortie = pd.DataFrame({
     "texte": [texte_libre(n, i, vecteur_r(q), vecteur_r(e)) for n, i, q, e in
               zip(ech["Name"], ingredients, ech["RecipeIngredientQuantities"], ech["RecipeInstructions"])],
 })
-# Séparation entraînement / test : le test sert à évaluer le clustering et le LLM sur des recettes non vues
 sortie["split"] = np.where(np.random.default_rng(GRAINE).random(len(sortie)) < PART_TEST, "test", "train")
 
 RECETTES.parent.mkdir(exist_ok=True)

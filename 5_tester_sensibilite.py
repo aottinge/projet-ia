@@ -24,7 +24,6 @@ fiches = lire_fiches(FICHES)
 test = pd.read_csv(RECETTES).query("split == 'test'")
 test = pd.DataFrame([fiches[i] for i in test["RecipeId"] if i in fiches])
 
-# 1. Un seul champ modifié à la fois
 modifications = {
     "coût": test.assign(cout_estime=test["cout_estime"].map(lambda c: "moyen" if c == "faible" else "faible")),
     "mode de cuisson": test.assign(mode_cuisson=test["mode_cuisson"].map(
@@ -43,7 +42,6 @@ print(resultat.to_string(index=False))
 RESULTATS.mkdir(exist_ok=True)
 resultat.to_csv(RESULTATS / "sensibilite.csv", index=False)
 
-# 2. Que sépare k = 2 ?
 groupes = pd.Series(KMeans(n_clusters=2, n_init=10, random_state=GRAINE).fit_predict(vect.transform(train)),
                     name="groupe (k = 2)")
 print("\n" + pd.crosstab(groupes, train["cout_estime"]).to_string())

@@ -20,9 +20,8 @@ from features import COUTS, VectoriseurFiche
 from llm import lire_fiches
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.pyplot as plt
 
-# 1. Les recettes et leur fiche LLM
 fiches = lire_fiches(FICHES)
 df = pd.read_csv(RECETTES)
 df = df[df["RecipeId"].isin(fiches)].reset_index(drop=True)
@@ -36,7 +35,6 @@ def nouveau_modele(k):
                      ("kmeans", KMeans(n_clusters=k, n_init=10, random_state=GRAINE))])
 
 
-# 2. Expérience : choix de k
 lignes = []
 for k in range(2, 11):
     m = nouveau_modele(k).fit(train)
@@ -62,7 +60,6 @@ fig.savefig(RESULTATS / "choix_k.png", dpi=120)
 k = int(choix[choix["k"].between(4, 10)].sort_values("silhouette (test)").iloc[-1]["k"])
 print(f"\nk retenu : {k}")
 
-# 3. Modèle final et portrait de chaque famille
 modele = nouveau_modele(k).fit(train)
 vect, kmeans = modele[0], modele[-1]
 X = vect.transform(train)
@@ -78,8 +75,6 @@ familles = {}
 for f, groupe in train.groupby("famille"):
     ingredients = frequences(groupe)
     modes = groupe["mode_cuisson"].value_counts(normalize=True)
-    # Nom de la famille : ses 2 ingrédients les plus sur-représentés (fréquence dans la famille divisée
-    # par la fréquence dans toutes les recettes), parmi ceux présents dans au moins 25 % de la famille
     typiques = (ingredients[ingredients >= 0.25] / freq_globale).dropna().sort_values(ascending=False)
     nom = f"{' / '.join(typiques.index[:2]) or 'divers'} — {modes.index[0]}"
     familles[int(f)] = {

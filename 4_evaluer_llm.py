@@ -20,7 +20,6 @@ from llm import lire_fiches
 test = pd.read_csv(RECETTES).query("split == 'test'").set_index("RecipeId")
 test["ingredients_reels"] = test["ingredients_reels"].fillna("").str.split(" | ", regex=False)
 prompts = {"sans exemple": lire_fiches(FICHES), "avec 2 exemples (few-shot)": lire_fiches(FICHES_FEW_SHOT)}
-# Comparaison équitable : les mêmes recettes de test pour les deux prompts
 ids = sorted(set(test.index) & set(prompts["sans exemple"]) & set(prompts["avec 2 exemples (few-shot)"]))
 if not ids:
     raise SystemExit("Pas de fiches de test : lancez d'abord 2_extraire_fiches.py (voir le README)")
