@@ -1,101 +1,108 @@
 # Recettes de démo pour l'oral
 
-Deux recettes du **jeu de test** (jamais vues à l'entraînement), testées le 12/12/2026.
-Si Gemini ne répond pas (erreur 503), l'application affiche la fiche déjà produite par le LLM
-(`data/fiches_llm.jsonl`) avec un avertissement jaune : la démo reste possible.
+Trois recettes rédigées par nous, testées le 13/12/2026 avec `gemini-3.5-flash-lite` (deux essais chacune,
+même famille les deux fois).
 
 Mode d'emploi : onglet « Classer une recette » → coller le texte → « Analyser ».
 
-## Démo 1 : Raspberry Bars
+**Attention** : ces recettes ne viennent pas du corpus. Si Gemini ne répond pas (erreur 503), l'application
+ne peut pas afficher de fiche de secours : il faut montrer les captures d'écran.
 
-**Vérité Food.com** : 55 min, mode « four »
+## A. Vinaigrette simple
 
-**Fiche attendue du LLM** :
+**Famille attendue** : 1 · Sans cuisson : sauces, salades, boissons
+
+**Fiche obtenue** :
 
 ```json
 {
   "ingredients_principaux": [
-    "flour",
-    "sugar",
-    "pecans",
-    "butter",
-    "raspberry"
+    "vinegar",
+    "mustard",
+    "garlic"
   ],
-  "temps_total_minutes": 55,
-  "cout_estime": "moyen",
-  "mode_cuisson": "four"
+  "temps_total_minutes": 5,
+  "cout_estime": "faible",
+  "mode_cuisson": "sans cuisson"
 }
 ```
 
-**Famille attendue** : 0 · pecan / cream cheese — four  
-Ingrédients ignorés (hors vocabulaire) : pecans, raspberry
+Ingrédients hors vocabulaire, donc ignorés par le K-Means : vinegar
 
 **Texte à coller** :
 
 ```
-Raspberry Bars
-
-Ingredients:
-- 2 1/4 flour
-- 1 sugar
-- 1 pecans
-- 1 butter
-- 1 margarine
-- 1 egg
-
-Instructions:
-1. Preheat oven to 350 degrees F In a large mixing bowl, combine flour, sugar, pecans, butter& egg.
-2. Beat at low speed, scraping bowl often, until mixture is crumbly (about 2-3 minutes).
-3. Reserve 1 1/2 cups crumb mixture; set aside.
-4. Press remaining crumb mixture on bottom of greased 8- or 9-inch square baking pan.
-5. Spread preserves to within 1/2 inch of edge.
-6. Crumble reserved crumb mixture over preserves.
-7. Bake 40-50 minutes or until lightly browned.
-8. Cool completely; cut into bars or squares.
+Vinaigrette simple. Ingrédients : 3 c. à soupe d'huile d'olive, 1 c. à soupe de vinaigre de vin rouge, 1 c. à café de moutarde, 1 gousse d'ail, sel, poivre. Étapes : Hacher l'ail. Fouetter tous les ingrédients ensemble dans un bol. Servir sur une salade verte.
 ```
 
-Capture d'écran : `demo/demo1.png` (à faire)
+Capture d'écran : `demo/demo_a.png` (à faire)
 
-## Démo 2 : Saucy Parmesan Chicken
+## B. Poulet sauté à l'ail
 
-**Vérité Food.com** : 45 min, mode « four »
+**Famille attendue** : 5 · Recettes à la plaque, au beurre
 
-**Fiche attendue du LLM** :
+**Fiche obtenue** :
 
 ```json
 {
   "ingredients_principaux": [
     "chicken",
-    "parmesan cheese",
-    "mayonnaise"
+    "garlic",
+    "onion",
+    "soy sauce"
   ],
-  "temps_total_minutes": 40,
-  "cout_estime": "moyen",
-  "mode_cuisson": "four"
+  "temps_total_minutes": 15,
+  "cout_estime": "faible",
+  "mode_cuisson": "plaque de cuisson"
 }
 ```
 
-**Famille attendue** : 4 · chicken / onion — four
+Ingrédients hors vocabulaire, donc ignorés par le K-Means : soy sauce
 
 **Texte à coller** :
 
 ```
-Saucy Parmesan Chicken
-
-Ingredients:
-- 4 boneless skinless chicken breast halves
-- 1 mayonnaise
-- 1/2 parmesan cheese
-- 1 1/2 oregano
-- 1/8 pepper
-- 1/8 paprika
-
-Instructions:
-1. Put chicken in a shallow 3-qt baking dish, that has been sprayed with cooking spray.
-2. Bake, uncovered, at 375° for 20 minutes.
-3. Mix mayonnaise, cheese, oregano and pepper; spread over chicken.
-4. Sprinkle with paprika.
-5. Bake 20 minutes more, or until juices run clear.
+Poulet sauté à l'ail. Ingrédients : 2 blancs de poulet, 4 gousses d'ail, 1 oignon, 3 c. à soupe de sauce soja, 1 c. à soupe d'huile. Étapes : Émincer le poulet et l'oignon, hacher l'ail. Faire chauffer l'huile dans une poêle. Faire sauter le poulet 8 minutes, ajouter l'oignon et l'ail, cuire 5 minutes. Ajouter la sauce soja et servir.
 ```
 
-Capture d'écran : `demo/demo2.png` (à faire)
+Capture d'écran : `demo/demo_b.png` (à faire)
+
+## C. Poulet mariné à l'ail
+
+**Famille attendue** : 7 · Plats de poulet à la plaque
+
+**Fiche obtenue** :
+
+```json
+{
+  "ingredients_principaux": [
+    "chicken",
+    "garlic",
+    "onion",
+    "soy sauce"
+  ],
+  "temps_total_minutes": 135,
+  "cout_estime": "moyen",
+  "mode_cuisson": "plaque de cuisson"
+}
+```
+
+Ingrédients hors vocabulaire, donc ignorés par le K-Means : soy sauce
+
+**Texte à coller** :
+
+```
+Poulet mariné à l'ail. Ingrédients : 4 blancs de poulet, 4 gousses d'ail, 1 oignon, 3 c. à soupe de sauce soja, 1 c. à soupe d'huile. Étapes : Mélanger la sauce soja, l'ail haché et l'oignon émincé. Ajouter le poulet et laisser mariner 2 heures au réfrigérateur. Faire chauffer l'huile dans une poêle et cuire le poulet 15 minutes en le retournant une fois.
+```
+
+Capture d'écran : `demo/demo_c.png` (à faire)
+
+## Ce que montre la démo
+
+- **A** tombe dans la famille « sans cuisson », comme attendu. Le LLM ne donne pas toujours la même liste
+  d'ingrédients (« vinegar » ou « red wine vinegar »), mais la famille ne change pas.
+- **B et C** ont les mêmes ingrédients principaux, le même mode de cuisson (plaque), mais pas la même famille :
+  le LLM estime C plus longue (135 min contre 15, à cause de la marinade) et plus chère (« moyen » contre
+  « faible », C contient 4 blancs de poulet au lieu de 2).
+- Le coût est le champ qui pèse le plus dans les distances (voir l'expérience de sensibilité du README) :
+  avec 2 blancs de poulet, la recette C est estimée « faible » et tombe en famille 2 (« Pâtisseries simples au four »).
